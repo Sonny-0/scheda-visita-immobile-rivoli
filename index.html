@@ -1,0 +1,914 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <title>Scheda Visita Immobile – Rivoli</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- React and ReactDOM UMD builds -->
+  <script src="https://unpkg.com/react@17/umd/react.development.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@17/umd/react-dom.development.js" crossorigin></script>
+  <!-- Babel for JSX transformation in the browser -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <!-- jsPDF library for PDF generation -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+</head>
+<body class="bg-gray-50">
+  <div id="root"></div>
+  <!-- Our React app code -->
+  <script type="text/babel">
+    // Bind jsPDF from the UMD module exposed on window
+    const { jsPDF } = window.jspdf;
+    // Utility to generate unique IDs
+    const uid = () => Math.random().toString(36).slice(2);
+    // Key used in localStorage
+    const LS_KEY = "rivoli-property-sheets-v1";
+
+    // Template for default data of each property
+    const defaultData = () => ({
+      indirizzo: "",
+      superficie: "",
+      annoCostruzione: "",
+      prezzoRichiesto: "",
+      speseCondominiali: "",
+      tipologia: "",
+      numeroStanze: "",
+      numeroBagni: "",
+      sgabuzzino: false,
+      piano: "",
+      ascensore: false,
+      boxAuto: false,
+      boxMq: "",
+      cantina: false,
+      cantinaMq: "",
+      correnteGarageCantina: "",
+      nomeAgenzia: "",
+      nomeAgente: "",
+      telefono: "",
+      email: "",
+      tempoInVendita: "",
+      motiviVendita: "",
+      ristrutturazioni: "",
+      impiantiANorma: "",
+      classeEnergetica: "",
+      speseCondominialiDettaglio: "",
+      speseStraordinarie: "",
+      costiUtenze: "",
+      libertoIpoteche: "",
+      planimetriaConforme: "",
+      tipoAffittoConsigliato: "",
+      canoneStimato: "",
+      esposizione: "",
+      riscaldamento: "",
+      infissi: "",
+      balconiTerrazzi: "",
+      speseRiscaldamentoAnnue: "",
+      partiComuniStato: "",
+      renditaCatastale: "",
+      regolamentoCondominiale: "",
+      serviziZona: "",
+      noteLibere: "",
+    });
+
+    // Initialize with one sheet by default
+    const initialSheets = () => [
+      { id: uid(), name: "Casa 1", data: defaultData(), createdAt: Date.now() },
+    ];
+
+    // Hook to manage sheets persisted in localStorage
+    function useLocalStorageSheets() {
+      const [sheets, setSheets] = React.useState(() => {
+        try {
+          const raw = localStorage.getItem(LS_KEY);
+          if (raw) return JSON.parse(raw);
+        } catch (e) {}
+        return initialSheets();
+      });
+      React.useEffect(() => {
+        localStorage.setItem(LS_KEY, JSON.stringify(sheets));
+      }, [sheets]);
+      return [sheets, setSheets];
+    }
+
+    // Main application component
+    function App() {
+      const [sheets, setSheets] = useLocalStorageSheets();
+      const [activeId, setActiveId] = React.useState(() => sheets[0]?.id);
+      const [selectedIds, setSelectedIds] = React.useState(() => new Set());
+      const fileInputRef = React.useRef(null);
+
+      // Update activeId if active sheet is deleted
+      React.useEffect(() => {
+        if (!sheets.find((s) => s.id === activeId) && sheets.length) {
+          setActiveId(sheets[0].id);
+        }
+      }, [sheets, activeId]);
+
+      const active = React.useMemo(
+        () => sheets.find((s) => s.id === activeId),
+        [sheets, activeId]
+      );
+
+      // Update a field in the active sheet
+      const updateActiveDataField = (field, value) => {
+        setSheets((prev) =>
+          prev.map((s) =>
+            s.id === activeId ? { ...s, data: { ...s.data, [field]: value } } : s
+          )
+        );
+      };
+
+      // Add a new sheet
+      const addSheet = () => {
+        const newSheet = {
+          id: uid(),
+          name: `Nuovo immobile`,
+          data: defaultData(),
+          createdAt: Date.now(),
+        };
+        setSheets((prev) => [newSheet, ...prev]);
+        setActiveId(newSheet.id);
+      };
+
+      // Duplicate a sheet
+      const duplicateSheet = (id) => {
+        const src = sheets.find((s) => s.id === id);
+        if (!src) return;
+        const copy = {
+          id: uid(),
+          name: `${src.name} (copia)`,
+          data: { ...src.data },
+          createdAt: Date.now(),
+        };
+        setSheets((prev) => [copy, ...prev]);
+        setActiveId(copy.id);
+      };
+
+      // Delete a sheet
+      const deleteSheet = (id) => {
+        setSheets((prev) => prev.filter((s) => s.id !== id));
+        setSelectedIds((prev) => {
+          const next = new Set([...prev]);
+          next.delete(id);
+          return next;
+        });
+      };
+
+      // Export sheets as JSON file
+      const exportJSON = () => {
+        const blob = new Blob([JSON.stringify(sheets, null, 2)], {
+          type: "application/json",
+        });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "schede-immobili-rivoli.json";
+        a.click();
+        URL.revokeObjectURL(url);
+      };
+
+      // Import sheets from JSON file
+      const importJSON = async (file) => {
+        try {
+          const text = await file.text();
+          const data = JSON.parse(text);
+          if (!Array.isArray(data)) throw new Error("Formato non valido");
+          setSheets(data);
+          setActiveId(data[0]?.id);
+          setSelectedIds(new Set());
+        } catch (e) {
+          alert("File non valido: " + e.message);
+        }
+      };
+
+      // Field labels for PDF export
+      const fieldLabels = {
+        indirizzo: "Indirizzo",
+        superficie: "Superficie (mq)",
+        annoCostruzione: "Anno di costruzione",
+        prezzoRichiesto: "Prezzo richiesto (€)",
+        speseCondominiali: "Spese condominiali (€)",
+        tipologia: "Tipologia",
+        numeroStanze: "N. stanze",
+        numeroBagni: "N. bagni",
+        sgabuzzino: "Sgabuzzino",
+        piano: "Piano",
+        ascensore: "Ascensore",
+        boxAuto: "Box auto presente",
+        boxMq: "Box (mq)",
+        cantina: "Cantina presente",
+        cantinaMq: "Cantina (mq)",
+        correnteGarageCantina: "Corrente garage/cantina e contatore",
+        nomeAgenzia: "Nome Agenzia",
+        nomeAgente: "Nome e cognome agente",
+        telefono: "Telefono",
+        email: "E-mail",
+        tempoInVendita: "Da quanto tempo è in vendita",
+        motiviVendita: "Motivazioni vendita",
+        ristrutturazioni: "Ristrutturazioni (quali e quando)",
+        impiantiANorma: "Impianti a norma? (e certificazioni)",
+        classeEnergetica: "Classe energetica",
+        speseCondominialiDettaglio: "Spese condominiali mensili/annuali",
+        speseStraordinarie: "Spese straordinarie in programma",
+        costiUtenze: "Costi medi utenze e su quante persone",
+        libertoIpoteche: "Immobile libero da ipoteche/vincoli?",
+        planimetriaConforme: "Planimetria conforme allo stato di fatto?",
+        tipoAffittoConsigliato: "Cedolare secca o agevolato?",
+        canoneStimato: "Canone d’affitto stimato (€)",
+        esposizione: "Esposizione / luminosità",
+        riscaldamento: "Riscaldamento (tipo e gestione)",
+        infissi: "Infissi (doppi vetri, stato)",
+        balconiTerrazzi: "Balconi/Terrazzi (mq)",
+        speseRiscaldamentoAnnue: "Spese riscaldamento annue (€)",
+        partiComuniStato: "Stato parti comuni / tetto",
+        renditaCatastale: "Rendita catastale",
+        regolamentoCondominiale: "Regolamento condominiale (note)",
+        serviziZona: "Servizi zona (mezzi, scuole, ospedali)",
+        noteLibere: "Note libere",
+      };
+
+      // Section definitions for PDF export
+      const sections = [
+        {
+          title: "Dati immobile",
+          keys: [
+            "indirizzo",
+            "superficie",
+            "annoCostruzione",
+            "prezzoRichiesto",
+            "speseCondominiali",
+            "tipologia",
+            "numeroStanze",
+            "numeroBagni",
+            "sgabuzzino",
+            "piano",
+            "ascensore",
+            "boxAuto",
+            "boxMq",
+            "cantina",
+            "cantinaMq",
+            "correnteGarageCantina",
+          ],
+        },
+        {
+          title: "Dati agenzia e agente",
+          keys: ["nomeAgenzia", "nomeAgente", "telefono", "email"],
+        },
+        {
+          title: "Domande immobile – parte 1",
+          keys: [
+            "tempoInVendita",
+            "motiviVendita",
+            "ristrutturazioni",
+            "impiantiANorma",
+            "classeEnergetica",
+          ],
+        },
+        {
+          title: "Domande immobile – parte 2",
+          keys: [
+            "speseCondominialiDettaglio",
+            "speseStraordinarie",
+            "costiUtenze",
+            "libertoIpoteche",
+            "planimetriaConforme",
+          ],
+        },
+        {
+          title: "Affitto (post-acquisto)",
+          keys: ["tipoAffittoConsigliato", "canoneStimato"],
+        },
+        {
+          title: "Aggiunte utili per investimento",
+          keys: [
+            "esposizione",
+            "riscaldamento",
+            "infissi",
+            "balconiTerrazzi",
+            "speseRiscaldamentoAnnue",
+            "partiComuniStato",
+            "renditaCatastale",
+            "regolamentoCondominiale",
+            "serviziZona",
+            "noteLibere",
+          ],
+        },
+      ];
+
+      // Helper to add wrapped text lines to PDF
+      const addLine = (doc, text, y, maxWidth) => {
+        const lines = doc.splitTextToSize(text, maxWidth);
+        lines.forEach((line) => {
+          if (y > 780) {
+            doc.addPage();
+            y = 60;
+          }
+          doc.text(line, 40, y);
+          y += 16;
+        });
+        return y;
+      };
+
+      // Generate PDF for a single sheet
+      const generatePdfForSheet = (sheet) => {
+        const doc = new jsPDF({ unit: "pt", format: "a4" });
+        const maxWidth = 515;
+        let y = 60;
+        // Header with sheet name
+        doc.setFontSize(16);
+        doc.text(sheet.name || "Immobile", 40, y);
+        y += 20;
+        doc.setLineWidth(1);
+        doc.line(40, y, 555, y);
+        y += 20;
+        doc.setFontSize(11);
+        sections.forEach((sec) => {
+          if (y > 760) {
+            doc.addPage();
+            y = 60;
+          }
+          doc.setFont(undefined, "bold");
+          doc.text(sec.title, 40, y);
+          doc.setFont(undefined, "normal");
+          y += 18;
+          sec.keys.forEach((k) => {
+            const raw = sheet.data[k];
+            const val = typeof raw === "boolean" ? (raw ? "Sì" : "No") : raw ?? "";
+            const label = fieldLabels[k] || k;
+            if (val === "") return;
+            y = addLine(doc, `${label}: ${val}`, y, maxWidth);
+          });
+          y += 8;
+        });
+        return doc;
+      };
+
+      // Export currently active sheet as PDF
+      const exportActiveAsPdf = () => {
+        if (!active) return;
+        const doc = generatePdfForSheet(active);
+        const filename = `${(active.name || "Immobile").replace(/[^a-z0-9-_ ]/gi, "_")}.pdf`;
+        doc.save(filename);
+      };
+
+      // Export selected sheets as combined PDF
+      const exportSelectedAsPdf = () => {
+        const selected = sheets.filter((s) => selectedIds.has(s.id));
+        if (!selected.length) return;
+        const merged = new jsPDF({ unit: "pt", format: "a4" });
+        let first = true;
+        selected.forEach((sheet) => {
+          if (!first) merged.addPage();
+          first = false;
+          let y = 60;
+          const maxWidth = 515;
+          merged.setFontSize(16);
+          merged.text(sheet.name || "Immobile", 40, y);
+          y += 20;
+          merged.setLineWidth(1);
+          merged.line(40, y, 555, y);
+          y += 20;
+          merged.setFontSize(11);
+          sections.forEach((sec) => {
+            if (y > 760) {
+              merged.addPage();
+              y = 60;
+            }
+            merged.setFont(undefined, "bold");
+            merged.text(sec.title, 40, y);
+            merged.setFont(undefined, "normal");
+            y += 18;
+            sec.keys.forEach((k) => {
+              const raw = sheet.data[k];
+              const val = typeof raw === "boolean" ? (raw ? "Sì" : "No") : raw ?? "";
+              const label = fieldLabels[k] || k;
+              if (val === "") return;
+              y = addLine(merged, `${label}: ${val}`, y, maxWidth);
+            });
+            y += 8;
+          });
+        });
+        merged.save("immobili-selezionati.pdf");
+      };
+
+      // Toggle selection state for a sheet
+      const toggleSelected = (id) => {
+        setSelectedIds((prev) => {
+          const next = new Set([...prev]);
+          if (next.has(id)) next.delete(id);
+          else next.add(id);
+          return next;
+        });
+      };
+
+      return (
+        <div className="min-h-screen">
+          <header className="sticky top-0 z-10 bg-white border-b p-4">
+            <div className="flex items-center justify-between mb-4">
+              <h1 className="text-xl font-semibold">Scheda Visita Immobile – Rivoli</h1>
+              <div className="flex gap-2">
+                <button
+                  className="px-3 py-2 rounded-2xl shadow text-sm bg-gray-100"
+                  onClick={addSheet}
+                >
+                  + Nuovo immobile
+                </button>
+                <button
+                  className="px-3 py-2 rounded-2xl shadow text-sm bg-gray-100"
+                  onClick={exportJSON}
+                >
+                  Esporta JSON
+                </button>
+                <button
+                  className="px-3 py-2 rounded-2xl shadow text-sm bg-gray-100"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  Importa JSON
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="application/json"
+                  className="hidden"
+                  onChange={(e) =>
+                    e.target.files?.[0] && importJSON(e.target.files[0])
+                  }
+                />
+              </div>
+            </div>
+            <div className="flex gap-2 overflow-x-auto pb-2">
+              {sheets.map((s) => (
+                <div
+                  key={s.id}
+                  className={`p-2 rounded-xl border cursor-pointer min-w-[180px] ${
+                    activeId === s.id ? "bg-gray-100 border-gray-800" : "bg-white"
+                  }`}
+                  onClick={() => setActiveId(s.id)}
+                >
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.has(s.id)}
+                      onChange={(e) => {
+                        e.stopPropagation();
+                        toggleSelected(s.id);
+                      }}
+                    />
+                    <input
+                      className="flex-1 bg-transparent outline-none border-b border-gray-400"
+                      value={s.name}
+                      onChange={(e) =>
+                        setSheets((prev) =>
+                          prev.map((x) =>
+                            x.id === s.id ? { ...x, name: e.target.value } : x
+                          )
+                        )
+                      }
+                    />
+                  </div>
+                  <div className="mt-2 flex gap-2 text-xs">
+                    <button
+                      className="px-2 py-1 rounded-lg border"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        duplicateSheet(s.id);
+                      }}
+                    >
+                      Duplica
+                    </button>
+                    <button
+                      className="px-2 py-1 rounded-lg border"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        deleteSheet(s.id);
+                      }}
+                    >
+                      Elimina
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                className="px-3 py-2 rounded-2xl border"
+                onClick={exportActiveAsPdf}
+              >
+                PDF immobile attivo
+              </button>
+              <button
+                className="px-3 py-2 rounded-2xl border"
+                onClick={exportSelectedAsPdf}
+                disabled={!selectedIds.size}
+              >
+                PDF immobili selezionati
+              </button>
+            </div>
+          </header>
+          <main className="p-4">
+            <section className="bg-white rounded-2xl shadow p-4">
+              {!active ? (
+                <p className="text-gray-500">Nessun immobile selezionato.</p>
+              ) : (
+                <div className="space-y-8">
+                  <Group title="Dati immobile">
+                    <Text
+                      field="indirizzo"
+                      label="Indirizzo"
+                      value={active.data.indirizzo}
+                      onChange={updateActiveDataField}
+                    />
+                    <Two>
+                      <Text
+                        field="superficie"
+                        label="Superficie (mq)"
+                        value={active.data.superficie}
+                        onChange={updateActiveDataField}
+                      />
+                      <Text
+                        field="annoCostruzione"
+                        label="Anno di costruzione"
+                        value={active.data.annoCostruzione}
+                        onChange={updateActiveDataField}
+                      />
+                    </Two>
+                    <Two>
+                      <Text
+                        field="prezzoRichiesto"
+                        label="Prezzo richiesto (€)"
+                        value={active.data.prezzoRichiesto}
+                        onChange={updateActiveDataField}
+                      />
+                      <Text
+                        field="speseCondominiali"
+                        label="Spese condominiali (€)"
+                        value={active.data.speseCondominiali}
+                        onChange={updateActiveDataField}
+                      />
+                    </Two>
+                    <Two>
+                      <Text
+                        field="tipologia"
+                        label="Tipologia (appartamento, villa, ecc.)"
+                        value={active.data.tipologia}
+                        onChange={updateActiveDataField}
+                      />
+                      <Two>
+                        <Text
+                          field="numeroStanze"
+                          label="N. stanze"
+                          value={active.data.numeroStanze}
+                          onChange={updateActiveDataField}
+                        />
+                        <Text
+                          field="numeroBagni"
+                          label="N. bagni"
+                          value={active.data.numeroBagni}
+                          onChange={updateActiveDataField}
+                        />
+                      </Two>
+                    </Two>
+                    <Two>
+                      <Checkbox
+                        field="sgabuzzino"
+                        label="Sgabuzzino"
+                        checked={active.data.sgabuzzino}
+                        onChange={updateActiveDataField}
+                      />
+                      <Two>
+                        <Text
+                          field="piano"
+                          label="Piano"
+                          value={active.data.piano}
+                          onChange={updateActiveDataField}
+                        />
+                        <Checkbox
+                          field="ascensore"
+                          label="Ascensore"
+                          checked={active.data.ascensore}
+                          onChange={updateActiveDataField}
+                        />
+                      </Two>
+                    </Two>
+                    <Two>
+                      <Two>
+                        <Checkbox
+                          field="boxAuto"
+                          label="Box auto presente"
+                          checked={active.data.boxAuto}
+                          onChange={updateActiveDataField}
+                        />
+                        <Text
+                          field="boxMq"
+                          label="Box (mq)"
+                          value={active.data.boxMq}
+                          onChange={updateActiveDataField}
+                        />
+                      </Two>
+                      <Two>
+                        <Checkbox
+                          field="cantina"
+                          label="Cantina presente"
+                          checked={active.data.cantina}
+                          onChange={updateActiveDataField}
+                        />
+                        <Text
+                          field="cantinaMq"
+                          label="Cantina (mq)"
+                          value={active.data.cantinaMq}
+                          onChange={updateActiveDataField}
+                        />
+                      </Two>
+                    </Two>
+                    <Text
+                      field="correnteGarageCantina"
+                      label="Corrente garage/cantina e contatore"
+                      value={active.data.correnteGarageCantina}
+                      onChange={updateActiveDataField}
+                    />
+                  </Group>
+
+                  <Group title="Dati agenzia e agente">
+                    <Two>
+                      <Text
+                        field="nomeAgenzia"
+                        label="Nome Agenzia"
+                        value={active.data.nomeAgenzia}
+                        onChange={updateActiveDataField}
+                      />
+                      <Text
+                        field="nomeAgente"
+                        label="Nome e cognome agente"
+                        value={active.data.nomeAgente}
+                        onChange={updateActiveDataField}
+                      />
+                    </Two>
+                    <Two>
+                      <Text
+                        field="telefono"
+                        label="Telefono"
+                        value={active.data.telefono}
+                        onChange={updateActiveDataField}
+                      />
+                      <Text
+                        field="email"
+                        label="E-mail"
+                        value={active.data.email}
+                        onChange={updateActiveDataField}
+                      />
+                    </Two>
+                  </Group>
+
+                  <Group title="Domande immobile – parte 1">
+                    <Two>
+                      <Text
+                        field="tempoInVendita"
+                        label="Da quanto tempo è in vendita?"
+                        value={active.data.tempoInVendita}
+                        onChange={updateActiveDataField}
+                      />
+                      <Text
+                        field="motiviVendita"
+                        label="Motivazioni vendita"
+                        value={active.data.motiviVendita}
+                        onChange={updateActiveDataField}
+                      />
+                    </Two>
+                    <Textarea
+                      field="ristrutturazioni"
+                      label="Ristrutturazioni (quali e quando)"
+                      value={active.data.ristrutturazioni}
+                      onChange={updateActiveDataField}
+                    />
+                    <Textarea
+                      field="impiantiANorma"
+                      label="Impianti a norma? (e certificazioni)"
+                      value={active.data.impiantiANorma}
+                      onChange={updateActiveDataField}
+                    />
+                    <Text
+                      field="classeEnergetica"
+                      label="Classe energetica"
+                      value={active.data.classeEnergetica}
+                      onChange={updateActiveDataField}
+                    />
+                  </Group>
+
+                  <Group title="Domande immobile – parte 2">
+                    <Text
+                      field="speseCondominialiDettaglio"
+                      label="Spese condominiali mensili/annuali"
+                      value={active.data.speseCondominialiDettaglio}
+                      onChange={updateActiveDataField}
+                    />
+                    <Text
+                      field="speseStraordinarie"
+                      label="Spese straordinarie in programma"
+                      value={active.data.speseStraordinarie}
+                      onChange={updateActiveDataField}
+                    />
+                    <Textarea
+                      field="costiUtenze"
+                      label="Costi medi utenze e su quante persone"
+                      value={active.data.costiUtenze}
+                      onChange={updateActiveDataField}
+                    />
+                    <Two>
+                      <Text
+                        field="libertoIpoteche"
+                        label="Immobile libero da ipoteche/vincoli?"
+                        value={active.data.libertoIpoteche}
+                        onChange={updateActiveDataField}
+                      />
+                      <Text
+                        field="planimetriaConforme"
+                        label="Planimetria conforme allo stato di fatto?"
+                        value={active.data.planimetriaConforme}
+                        onChange={updateActiveDataField}
+                      />
+                    </Two>
+                  </Group>
+
+                  <Group title="Affitto (post-acquisto)">
+                    <Two>
+                      <Text
+                        field="tipoAffittoConsigliato"
+                        label="Cedolare secca o agevolato?"
+                        value={active.data.tipoAffittoConsigliato}
+                        onChange={updateActiveDataField}
+                      />
+                      <Text
+                        field="canoneStimato"
+                        label="Canone d’affitto stimato (€)"
+                        value={active.data.canoneStimato}
+                        onChange={updateActiveDataField}
+                      />
+                    </Two>
+                  </Group>
+
+                  <Group title="Aggiunte utili per investimento">
+                    <Two>
+                      <Text
+                        field="esposizione"
+                        label="Esposizione / luminosità"
+                        value={active.data.esposizione}
+                        onChange={updateActiveDataField}
+                      />
+                      <Text
+                        field="riscaldamento"
+                        label="Riscaldamento (tipo e gestione)"
+                        value={active.data.riscaldamento}
+                        onChange={updateActiveDataField}
+                      />
+                    </Two>
+                    <Two>
+                      <Text
+                        field="infissi"
+                        label="Infissi (doppi vetri, stato)"
+                        value={active.data.infissi}
+                        onChange={updateActiveDataField}
+                      />
+                      <Text
+                        field="balconiTerrazzi"
+                        label="Balconi/Terrazzi (mq)"
+                        value={active.data.balconiTerrazzi}
+                        onChange={updateActiveDataField}
+                      />
+                    </Two>
+                    <Two>
+                      <Text
+                        field="speseRiscaldamentoAnnue"
+                        label="Spese riscaldamento annue (€)"
+                        value={active.data.speseRiscaldamentoAnnue}
+                        onChange={updateActiveDataField}
+                      />
+                      <Text
+                        field="partiComuniStato"
+                        label="Stato parti comuni / tetto"
+                        value={active.data.partiComuniStato}
+                        onChange={updateActiveDataField}
+                      />
+                    </Two>
+                    <Two>
+                      <Text
+                        field="renditaCatastale"
+                        label="Rendita catastale"
+                        value={active.data.renditaCatastale}
+                        onChange={updateActiveDataField}
+                      />
+                      <Text
+                        field="regolamentoCondominiale"
+                        label="Regolamento condominiale (note)"
+                        value={active.data.regolamentoCondominiale}
+                        onChange={updateActiveDataField}
+                      />
+                    </Two>
+                    <Textarea
+                      field="serviziZona"
+                      label="Servizi zona (mezzi, scuole, ospedali)"
+                      value={active.data.serviziZona}
+                      onChange={updateActiveDataField}
+                    />
+                    <Textarea
+                      field="noteLibere"
+                      label="Note libere"
+                      value={active.data.noteLibere}
+                      onChange={updateActiveDataField}
+                    />
+                  </Group>
+                </div>
+              )}
+            </section>
+          </main>
+          <footer className="p-4 text-center text-xs text-gray-500">
+            Dati salvati automaticamente sul dispositivo (localStorage). Nessun cloud.
+          </footer>
+        </div>
+      );
+    }
+
+    // Group component for grouping fields with a title
+    function Group({ title, children }) {
+      return (
+        <div className="space-y-3">
+          <h3 className="text-lg font-semibold">{title}</h3>
+          <div className="grid gap-3">{children}</div>
+        </div>
+      );
+    }
+
+    // Two-column wrapper
+    function Two({ children }) {
+      return <div className="grid md:grid-cols-2 gap-3">{children}</div>;
+    }
+
+    // Label component
+    function Label({ children }) {
+      return <label className="text-sm text-gray-600">{children}</label>;
+    }
+
+    // Auto-resizing textarea used for all text fields
+    function AutoTextarea({ value, onChange }) {
+      const ref = React.useRef(null);
+      React.useEffect(() => {
+        if (!ref.current) return;
+        ref.current.style.height = "auto";
+        ref.current.style.height = ref.current.scrollHeight + "px";
+      }, [value]);
+      return (
+        <textarea
+          ref={ref}
+          rows={1}
+          className="w-full border border-black rounded-xl p-2 whitespace-pre-wrap break-words overflow-hidden"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      );
+    }
+
+    // Text component using AutoTextarea
+    function Text({ field, label, value, onChange }) {
+      return (
+        <div className="grid gap-1">
+          <Label>{label}</Label>
+          <AutoTextarea
+            value={value}
+            onChange={(v) => onChange(field, v)}
+          />
+        </div>
+      );
+    }
+
+    // Textarea component (alias of Text with AutoTextarea)
+    function Textarea({ field, label, value, onChange }) {
+      return (
+        <div className="grid gap-1">
+          <Label>{label}</Label>
+          <AutoTextarea
+            value={value}
+            onChange={(v) => onChange(field, v)}
+          />
+        </div>
+      );
+    }
+
+    // Checkbox component
+    function Checkbox({ field, label, checked, onChange }) {
+      return (
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={!!checked}
+            onChange={(e) => onChange(field, e.target.checked)}
+          />
+          {label}
+        </label>
+      );
+    }
+
+    // Render the App
+    ReactDOM.render(<App />, document.getElementById("root"));
+  </script>
+</body>
+</html>
