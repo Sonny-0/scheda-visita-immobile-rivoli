@@ -18,6 +18,22 @@
   <div id="root"></div>
   <!-- Our React app code -->
   <script type="text/babel">
+    // Password protection: prompt for access before initializing the app.
+    (function() {
+      const requiredPassword = "immobile";
+      // Use sessionStorage to remember authentication during the current browser session
+      const key = "schedaVisitaAuth";
+      if (sessionStorage.getItem(key) !== "true") {
+        const entered = prompt("Inserisci la password per accedere al sito:");
+        if (entered !== requiredPassword) {
+          alert("Password errata. Accesso negato.");
+          // Prevent further script execution by throwing an error.
+          throw new Error("Password errata");
+        }
+        sessionStorage.setItem(key, "true");
+      }
+    })();
+
     // Bind jsPDF from the UMD module exposed on window
     const { jsPDF } = window.jspdf;
     // Utility to generate unique IDs
